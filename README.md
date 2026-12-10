@@ -5,7 +5,7 @@ A hands-on workshop that shows fine-grained authorization with [Keycloak](https:
 The workshop is based on these articles, which explain the architecture in detail:
 
 * [Keycloak integration with OpenFGA (based on Zanzibar) for Fine-Grained Authorization at Scale (ReBAC)](https://embesozzi.medium.com/keycloak-integration-with-openfga-based-on-zanzibar-for-fine-grained-authorization-at-scale-d3376de00f9a)
-* [Mastering Access Control: Implementing Low-Code Authorization Based on ReBAC and Decoupling Pattern](https://medium.com/@embesozzi/mastering-access-control-implementing-low-code-authorization-based-on-rebac-and-decoupling-pattern-f6f54f70115e)
+* [Mastering Secure APIs and AI Agents with Zero Trust and Fine-Grained Authorization Based on OpenID AuthZEN](https://embesozzi.github.io/posts/martin-besozzi/mastering-secure-apis-and-ai-agents-with-zero-trust-and-fine-grained-authorization-based/): the AuthZEN enforcement, since v3.1.0
 
 > [!IMPORTANT]
 > ### New: OpenID AuthZEN at both enforcement points
@@ -131,7 +131,7 @@ Run `make` to list all targets (`up`, `down`, `restart`, `logs`, `test`, `clean`
 | Store Authorization Gateway | http://store-authz-gateway:9080 | |
 | Store OpenFGA API | http://store-openfga-api:9091 | |
 
-The store web app calls the API through the Store Authorization Gateway. To call the Store OpenFGA API instead, set `VUE_APP_API_URL` of the `store` service to `http://store-openfga-api:9091/api/products` in [docker-compose.yml](docker-compose.yml).
+The store web app calls the API through the Store Authorization Gateway. To check access in the API instead, change the API Endpoint in the app's settings (⚙️), see [Use cases](#use-cases).
 
 **5. Stop the workshop**
 
@@ -291,6 +291,10 @@ In the [Admin Console](http://keycloak:8081/admin), assign `analyst-catalog` to 
 
 </details>
 
+> [!NOTE]
+> By default, the app calls the API through the **Store Authorization Gateway**, which checks access before the request reaches the API.
+> To check access in the API itself, click the ⚙️ icon in the app and set **API Endpoint** to `http://store-openfga-api:9091/api/products`. The use cases give the same results.
+
 ## Automated test
 
 [tests/test_workshop.py](tests/test_workshop.py) (pytest) checks the running workshop end to end: the tuples in OpenFGA, the AuthZEN decisions of OpenFGA, and the three use cases (plus a request without a token) at both enforcement points (the Store OpenFGA API and the Store Authorization Gateway). It runs in a container on the workshop network. CI runs it on every push and pull request.
@@ -302,10 +306,6 @@ make test    # docker run --rm --network keycloak-openfga-workshop_default <test
 
 > [!WARNING]
 > The import creates a `smoke-test` client with the password grant for the tests. Testing only, not recommended ([RFC 9700](https://www.rfc-editor.org/rfc/rfc9700)).
-
-## Legacy: integration through Kafka
-
-The first version of this workshop published the events through Kafka, before an OpenFGA SDK for Java existed. It is kept in [kafka-integration](kafka-integration/README.md) for reference and is no longer maintained.
 
 ## More workshops, labs and articles
 
