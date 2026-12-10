@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router({ mergeParams: true });
 
 const jwt = require('../middlewares/jwt');
-const fga = require('../middlewares/openfga');
+const authzen = require('../middlewares/authzen');
 const productsController = require('../controllers/products.controller');
 
 router.route('/')
@@ -10,7 +10,7 @@ router.route('/')
         [  
             jwt.validateToken,
             jwt.decodeToken, 
-            fga.checkUserHasRole("view-product")
+            authzen.checkUserHasRole("view-product")
         ],
         productsController.getAll);
 
@@ -19,7 +19,7 @@ router.route('/:id')
         [ 
             jwt.validateToken,
             jwt.decodeToken,
-            fga.checkUserHasRole("view-product") 
+            authzen.checkUserHasRole("view-product") 
         ],
         productsController.get);
 
@@ -28,7 +28,7 @@ router.route('/:id/publish')
         [ 
             jwt.validateToken,
             jwt.decodeToken,  
-            fga.checkUserHasRole("edit-product")
+            authzen.checkUserHasRole("edit-product")
         ],
         productsController.publish);
 

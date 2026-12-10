@@ -1,11 +1,30 @@
 # Keycloak integration with OpenFGA (based on Zanzibar) for Fine-Grained Authorization at Scale (ReBAC)
 
-A hands-on workshop that shows fine-grained authorization with [Keycloak](https://www.keycloak.org/) and [OpenFGA](https://openfga.dev/). Keycloak manages users and roles. The [keycloak-openfga-event-publisher](https://github.com/embesozzi/keycloak-openfga-event-publisher) extension publishes each role change to OpenFGA as a relationship tuple. Apps, APIs and gateways then ask OpenFGA whether a user is allowed.
+A hands-on workshop that shows fine-grained authorization with [Keycloak](https://www.keycloak.org/) and [OpenFGA](https://openfga.dev/). Keycloak manages users and roles. The [keycloak-openfga-event-publisher](https://github.com/embesozzi/keycloak-openfga-event-publisher) extension publishes each role change to OpenFGA as a relationship tuple. Apps, APIs and gateways then ask OpenFGA whether a user is allowed, through the standard [OpenID AuthZEN](https://openid.net/specs/authorization-api-1_0.html) API.
 
 The workshop is based on these articles, which explain the architecture in detail:
 
 * [Keycloak integration with OpenFGA (based on Zanzibar) for Fine-Grained Authorization at Scale (ReBAC)](https://embesozzi.medium.com/keycloak-integration-with-openfga-based-on-zanzibar-for-fine-grained-authorization-at-scale-d3376de00f9a)
 * [Mastering Access Control: Implementing Low-Code Authorization Based on ReBAC and Decoupling Pattern](https://medium.com/@embesozzi/mastering-access-control-implementing-low-code-authorization-based-on-rebac-and-decoupling-pattern-f6f54f70115e)
+
+> [!IMPORTANT]
+> ### New: OpenID AuthZEN at both enforcement points
+>
+> *Available since workshop release [v3.1.0](https://github.com/embesozzi/keycloak-openfga-workshop/releases/tag/v3.1.0).*
+>
+> **One standard question, any engine: "can this subject do this action on this resource?"**
+>
+> The gateway and the API no longer call OpenFGA's own API: they send an [OpenID AuthZEN](https://openid.net/specs/authorization-api-1_0.html) evaluation request, and OpenFGA answers as the Policy Decision Point (PDP).
+>
+> ```json
+> POST /stores/<store id>/access/v1/evaluation
+> {"subject": {"type": "user", "id": "<sub>"}, "action": {"name": "assignee"}, "resource": {"type": "role", "id": "view-product"}}
+> {"decision": true}
+> ```
+>
+> - **Store Authorization Gateway**: Apache APISIX with the [apisix-authzen](https://github.com/twogenidentity/apisix-authzen) plugin, the Policy Enforcement Point (PEP). Each route maps the request to AuthZEN with CEL expressions (`subject.id: $token.sub`). No authorization code in the backend.
+> - **Store API**: an Express middleware with a single `fetch` to the evaluation endpoint, failing closed on any PDP error.
+> - **OpenFGA** answers AuthZEN with its `authzen` experimental feature. Swap the PDP (Keycloak with Cedar, Cerbos, ...) without changing the PEPs.
 
 > [!TIP]
 > ### New: extending fine-grained authorization to AI agents
@@ -38,10 +57,10 @@ The workshop is based on these articles, which explain the architecture in detai
   * listens to Keycloak admin events (user role assignment, composite roles, group membership, service accounts),
   * maps each event to an OpenFGA tuple of the [authorization model](openfga/model.dsl),
   * publishes it to OpenFGA with the [OpenFGA Java SDK](https://github.com/openfga/java-sdk).
-* **OpenFGA** answers authorization checks: does a relationship exist between a user and an object?
+* **OpenFGA** is the Policy Decision Point: does a relationship exist between a user and an object? It answers [OpenID AuthZEN](https://openid.net/specs/authorization-api-1_0.html) evaluation requests (`OPENFGA_EXPERIMENTALS=authzen`) and maps them to checks: subject `user:<id>`, action = relation, resource = object.
 * **Store web app**: a Vue app that signs users in with Keycloak (OpenID Connect).
-* **Store Authorization Gateway**: Apache APISIX with the [authz-openfga](https://github.com/embesozzi/apisix-authz-openfga) plugin. It protects the Store API with ReBAC policies, so the backend has no authorization code (protection at the API gateway).
-* **Store OpenFGA API**: an API protected by OAuth 2.0 that calls OpenFGA with the OpenFGA SDK (protection at the API).
+* **Store Authorization Gateway**: Apache APISIX with the [apisix-authzen](https://github.com/twogenidentity/apisix-authzen) plugin ([store-authz-gateway/Dockerfile](store-authz-gateway/Dockerfile) downloads it). It protects the Store API with an AuthZEN evaluation per route, so the backend has no authorization code (protection at the API gateway).
+* **Store OpenFGA API**: an API protected by OAuth 2.0 whose [middleware](store-openfga-api/src/middlewares/authzen.js) sends an AuthZEN evaluation to OpenFGA (protection at the API).
 
 The extension reads the authorization model of the store and handles only the events the model has relations for, so the same extension works with RBAC, group-based access, or both.
 
@@ -76,6 +95,8 @@ Requires Git, Docker with Docker Compose, and `make`. The workshop uses the host
 | Keycloak | 26.8.2 |
 | keycloak-openfga-event-publisher | [3.1.0](https://github.com/embesozzi/keycloak-openfga-event-publisher/releases/tag/v3.1.0) |
 | OpenFGA | v1.23.0 |
+| Apache APISIX | 3.21.0 |
+| apisix-authzen plugin | [0.0.5](https://github.com/twogenidentity/apisix-authzen/releases/tag/v0.0.5) |
 
 Versions are set in [.env](.env).
 
@@ -179,6 +200,11 @@ PAULA_ID=...
 curl -s -X POST http://localhost:8080/stores/$STORE_ID/check -H 'content-type: application/json' \
   -d "{\"tuple_key\": {\"user\": \"user:$PAULA_ID\", \"relation\": \"assignee\", \"object\": \"role:view-product\"}}"
 # {"allowed":true, ...}  paula has view-product through analyst-catalog
+
+# The same question with OpenID AuthZEN (what the gateway and the API send)
+curl -s -X POST http://localhost:8080/stores/$STORE_ID/access/v1/evaluation -H 'content-type: application/json' \
+  -d "{\"subject\": {\"type\": \"user\", \"id\": \"$PAULA_ID\"}, \"action\": {\"name\": \"assignee\"}, \"resource\": {\"type\": \"role\", \"id\": \"view-product\"}}"
+# {"decision":true}
 ```
 
 With the [OpenFGA CLI](https://github.com/openfga/cli): `fga tuple read --store-id $STORE_ID`.
@@ -212,8 +238,8 @@ A product catalog with these requirements:
 
     1. The app calls the products API with the access token in the `Authorization` header.
     2. The API (or the gateway) validates the token and reads the `sub` claim to identify the user.
-    3. It asks OpenFGA whether the user is `assignee` of `role:view-product`.
-    4. OpenFGA answers `allowed`: Paula has `view-product` through `analyst-catalog`.
+    3. It asks OpenFGA, with an AuthZEN evaluation request, whether the user is `assignee` of `role:view-product`.
+    4. OpenFGA answers `"decision": true`: Paula has `view-product` through `analyst-catalog`.
     5. The API returns the products and the app shows the catalog.
 
     <img src="doc/images/tc1-view-products-success.png" width="80%" height="80%">
@@ -221,8 +247,8 @@ A product catalog with these requirements:
 4. Click **Publish** on a product. Paula is not allowed:
 
     1. The app calls the publish endpoint with the access token.
-    2. The API (or the gateway) asks OpenFGA whether the user is `assignee` of `role:edit-product`.
-    3. OpenFGA answers `denied`, and the API returns `403`.
+    2. The API (or the gateway) asks OpenFGA, with an AuthZEN evaluation request, whether the user is `assignee` of `role:edit-product`.
+    3. OpenFGA answers `"decision": false`, and the API returns `403`.
 
     <img src="doc/images/tc1-publish-product-denied.png" width="80%" height="80%">
 
@@ -267,7 +293,7 @@ In the [Admin Console](http://keycloak:8081/admin), assign `analyst-catalog` to 
 
 ## Automated test
 
-[tests/test_workshop.py](tests/test_workshop.py) (pytest) checks the running workshop end to end: the tuples in OpenFGA, and the three use cases at both enforcement points (the Store OpenFGA API and the Store Authorization Gateway). It runs in a container on the workshop network. CI runs it on every push and pull request.
+[tests/test_workshop.py](tests/test_workshop.py) (pytest) checks the running workshop end to end: the tuples in OpenFGA, the AuthZEN decisions of OpenFGA, and the three use cases (plus a request without a token) at both enforcement points (the Store OpenFGA API and the Store Authorization Gateway). It runs in a container on the workshop network. CI runs it on every push and pull request.
 
 ```shell
 make up
@@ -295,7 +321,7 @@ The first version of this workshop published the events through Kafka, before an
 **Keycloak and OpenFGA**
 
 * [keycloak-openfga-event-publisher](https://github.com/embesozzi/keycloak-openfga-event-publisher): the Keycloak extension used in this workshop
-* [apisix-authz-openfga](https://github.com/embesozzi/apisix-authz-openfga): the APISIX plugin used by the Store Authorization Gateway
+* [apisix-authzen](https://github.com/twogenidentity/apisix-authzen): the APISIX AuthZEN plugin used by the Store Authorization Gateway
 * [Keycloak integration with OpenFGA (based on Zanzibar) for Fine-Grained Authorization at Scale (ReBAC)](https://embesozzi.medium.com/keycloak-integration-with-openfga-based-on-zanzibar-for-fine-grained-authorization-at-scale-d3376de00f9a)
 * [Mastering Access Control: Implementing Low-Code Authorization Based on ReBAC and Decoupling Pattern](https://medium.com/@embesozzi/mastering-access-control-implementing-low-code-authorization-based-on-rebac-and-decoupling-pattern-f6f54f70115e)
 

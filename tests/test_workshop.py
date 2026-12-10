@@ -1,7 +1,8 @@
 """End-to-end tests of the running workshop.
 
 1. The extension published the role model and the role assignments to OpenFGA.
-2. The use cases, at both enforcement points (Store OpenFGA API and Store Authorization Gateway).
+2. OpenFGA answers OpenID AuthZEN evaluation requests (the PDP of the API and the gateway).
+3. The use cases, at both enforcement points (Store OpenFGA API and Store Authorization Gateway).
 
 Run: docker compose run --rm smoke-test
 """
@@ -61,9 +62,13 @@ def apis_up():
 
 
 @pytest.fixture(scope="session")
-def tuples():
+def store_id():
     stores = requests.get(f"{OPENFGA}/stores").json()["stores"]
-    store_id = next(s["id"] for s in stores if s["name"] == "keycloak")
+    return next(s["id"] for s in stores if s["name"] == "keycloak")
+
+
+@pytest.fixture(scope="session")
+def tuples(store_id):
     r = requests.post(f"{OPENFGA}/stores/{store_id}/read", json={})
     r.raise_for_status()
     return {(t["key"]["user"], t["key"]["relation"], t["key"]["object"]) for t in r.json()["tuples"]}
@@ -82,6 +87,22 @@ def test_tuple_published(tuples, user_id, user, relation, obj):
     assert (user, relation, obj) in tuples
 
 
+@pytest.mark.parametrize("username, role, decision", [
+    ("paula", "view-product", True),     # analyst-catalog, child of view-product
+    ("paula", "edit-product", False),
+    ("richard", "edit-product", True),   # admin-catalog, child of edit-product
+    ("peter", "view-product", False),
+])
+def test_authzen_evaluation(store_id, user_id, username, role, decision):
+    r = requests.post(f"{OPENFGA}/stores/{store_id}/access/v1/evaluation", json={
+        "subject": {"type": "user", "id": user_id(username)},
+        "action": {"name": "assignee"},
+        "resource": {"type": "role", "id": role},
+    })
+    r.raise_for_status()
+    assert r.json()["decision"] is decision
+
+
 @pytest.mark.parametrize("api", APIS, ids=["store-openfga-api", "store-authz-gateway"])
 @pytest.mark.parametrize("username, view, publish", [
     ("paula", 200, 403),    # analyst: view only
@@ -92,3 +113,8 @@ def test_use_case(api, username, view, publish):
     headers = {"Authorization": f"Bearer {token(TEST_CLIENT, username, PASSWORD)}"}
     assert requests.get(f"{api}/api/products", headers=headers).status_code == view
     assert requests.post(f"{api}/api/products/1/publish", headers=headers).status_code == publish
+
+
+@pytest.mark.parametrize("api", APIS, ids=["store-openfga-api", "store-authz-gateway"])
+def test_no_token_denied(api):
+    assert requests.get(f"{api}/api/products").status_code == 401

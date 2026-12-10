@@ -1,5 +1,3 @@
-const fga = require('../middlewares/openfga');
-
 const productsService = require('../services/products.service');
 
 const get = async function(req, res){

@@ -1,41 +1,68 @@
-services:
+# Each route asks OpenFGA, with an OpenID AuthZEN evaluation request, whether the user has a role:
+#   {"subject": {"type": "user", "id": "<sub>"}, "action": {"name": "assignee"}, "resource": {"type": "role", "id": "view-product"}}
+# OpenFGA maps it to the check user:<sub> assignee role:view-product.
+#
+# Mapping in CEL syntax (mapping_format: cel): values starting with $ are expressions
+# ($token.<claim>, $params.<path>, $request.uri, $request.method); anything else is a literal.
 upstreams:
-  - id: 'store-api'
+  - id: store-api
     nodes:
       "store-api:7091": 1
 
 routes:
-  - uris:
+  - id: products-edit
+    uris:
       - "/api/products"
-      - "/api/products/**"
+      - "/api/products/*"
     methods: ["POST", "PUT", "DELETE"]
-    upstream_id: 'store-api'
+    upstream_id: store-api
     plugins:
-      authz-openfga:
-        host: ${{FGA_HOST}}
-        user_jwt_claim: sub
-        relation: assignee
-        object_type: role
-        object: edit-product 
-  - uris:
+      authzen:
+        pdp:
+          host: ${{AUTHZEN_PDP_URL}}
+          platform: openfga        # endpoint /stores/<store id>/access/v1/evaluation
+          model: discover          # the first store: the workshop has only "keycloak"
+        realm: store
+        mapping_format: cel
+        subject:
+          type: user
+          id: $token.sub
+        action:
+          name: assignee
+        resource:
+          type: role
+          id: edit-product
+
+  - id: products-view
+    uris:
       - "/api/products"
+      - "/api/products/*"
     methods: ["GET"]
-    upstream_id: 'store-api'
+    upstream_id: store-api
     plugins:
-      authz-openfga:
-        host: ${{FGA_HOST}}
-        user_jwt_claim: sub
-        relation: assignee
-        object_type: role
-        object: view-product
+      authzen:
+        pdp:
+          host: ${{AUTHZEN_PDP_URL}}
+          platform: openfga
+          model: discover
+        realm: store
+        mapping_format: cel
+        subject:
+          type: user
+          id: $token.sub
+        action:
+          name: assignee
+        resource:
+          type: role
+          id: view-product
 
 global_rules:
-  - id: 'global-cors'
+  - id: global-cors
     plugins:
       cors:
-        allow_origins: 'http://store:9090'
+        allow_origins: "http://store:9090"
         allow_credential: true
-        allow_methods: 'POST, GET, OPTIONS, PATCH, PUT'
-        allow_headers: '**'
-        expose_headers: '**'
+        allow_methods: "POST, GET, OPTIONS, PATCH, PUT"
+        allow_headers: "**"
+        expose_headers: "**"
 #END

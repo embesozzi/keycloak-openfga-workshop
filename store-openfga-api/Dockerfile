@@ -1,5 +1,4 @@
-FROM node:16.0.0
-# FROM --platform=linux/amd64 node:16.0.0
+FROM node:22-alpine
 LABEL maintainer="embesozzi@gmail.com"
 
 WORKDIR /app

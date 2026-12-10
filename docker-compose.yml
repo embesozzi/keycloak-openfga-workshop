@@ -46,6 +46,8 @@ services:
       OPENFGA_DATASTORE_URI: postgres://postgres:password@openfga-postgres:5432/postgres?sslmode=disable
       OPENFGA_DATASTORE_MAX_OPEN_CONNS: 100
       OPENFGA_LOG_LEVEL: warn
+      # OpenID AuthZEN evaluation API (/stores/<id>/access/v1/evaluation), used by the gateway and the API
+      OPENFGA_EXPERIMENTALS: authzen
     healthcheck:
       test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=openfga:8081"]
       interval: 3s
@@ -165,7 +167,8 @@ services:
     container_name: store-openfga-api
     environment:
       OIDC_PROVIDER_DOMAIN: http://keycloak:8081/realms/master
-      OPENFGA_API_HOST: openfga:8080
+      # OpenID AuthZEN PDP: OpenFGA, store "keycloak"
+      AUTHZEN_PDP_URL: http://openfga:8080
       OPENFGA_STORE_NAME: keycloak
     ports:
       - "9091:9091"
@@ -173,11 +176,18 @@ services:
       keycloak-import:
         condition: service_completed_successfully
 
+  # Apache APISIX with the AuthZEN plugin (store-authz-gateway/Dockerfile)
   store-authz-gateway:
-    image: ghcr.io/embesozzi/apisix-authz-openfga:latest
+    image: twogenidentity/store-authzen-gateway:${AUTHZEN_PLUGIN_VERSION}
+    pull_policy: build
+    build:
+      context: ./store-authz-gateway
+      args:
+        APISIX_VERSION: ${APISIX_VERSION}
+        AUTHZEN_PLUGIN_VERSION: ${AUTHZEN_PLUGIN_VERSION}
     container_name: store-authz-gateway
     environment:
-      FGA_HOST: http://openfga:8080
+      AUTHZEN_PDP_URL: http://openfga:8080
     volumes:
       - ./store-authz-gateway/routes.yml:/usr/local/apisix/conf/apisix.yaml:ro
       - ./store-authz-gateway/config.yml:/usr/local/apisix/conf/config.yaml:ro
