@@ -5,26 +5,29 @@ A hands-on workshop that shows fine-grained authorization with [Keycloak](https:
 The workshop is based on these articles, which explain the architecture in detail:
 
 * [Keycloak integration with OpenFGA (based on Zanzibar) for Fine-Grained Authorization at Scale (ReBAC)](https://embesozzi.medium.com/keycloak-integration-with-openfga-based-on-zanzibar-for-fine-grained-authorization-at-scale-d3376de00f9a)
-* [Mastering Secure APIs and AI Agents with Zero Trust and Fine-Grained Authorization Based on OpenID AuthZEN](https://embesozzi.github.io/posts/martin-besozzi/mastering-secure-apis-and-ai-agents-with-zero-trust-and-fine-grained-authorization-based/): the AuthZEN enforcement, since v3.1.0
+* [Mastering Secure APIs and AI Agents with Zero Trust and Fine-Grained Authorization Based on OpenID AuthZEN](https://embesozzi.github.io/posts/martin-besozzi/mastering-secure-apis-and-ai-agents-with-zero-trust-and-fine-grained-authorization-based/)
 
 > [!IMPORTANT]
 > ### New: OpenID AuthZEN at both enforcement points
 >
 > *Available since workshop release [v3.1.0](https://github.com/embesozzi/keycloak-openfga-workshop/releases/tag/v3.1.0).*
 >
-> **One standard question, any engine: "can this subject do this action on this resource?"**
+> **One standard question, any compatible engine: "can this subject perform this action on this resource?"**
 >
-> The gateway and the API no longer call OpenFGA's own API: they send an [OpenID AuthZEN](https://openid.net/specs/authorization-api-1_0.html) evaluation request, and OpenFGA answers as the Policy Decision Point (PDP).
+> Instead of integrating directly with OpenFGA's proprietary API, both the gateway and the Store API use the standardized OpenID AuthZEN Authorization API to request an authorization decision.
 >
 > ```json
 > POST /stores/<store id>/access/v1/evaluation
-> {"subject": {"type": "user", "id": "<sub>"}, "action": {"name": "assignee"}, "resource": {"type": "role", "id": "view-product"}}
+> { "subject": {"type": "user", "id": "<sub>"}, 
+>   "action": {"name": "assignee"}, 
+>   "resource": {"type": "role", "id": "view-product"} }
+> OpenFGA returns the decision:
 > {"decision": true}
 > ```
 >
-> - **Store Authorization Gateway**: Apache APISIX with the [apisix-authzen](https://github.com/twogenidentity/apisix-authzen) plugin, the Policy Enforcement Point (PEP). Each route maps the request to AuthZEN with CEL expressions (`subject.id: $token.sub`). No authorization code in the backend.
-> - **Store API**: an Express middleware with a single `fetch` to the evaluation endpoint, failing closed on any PDP error.
-> - **OpenFGA** answers AuthZEN with its `authzen` experimental feature. Swap the PDP (Keycloak with Cedar, Cerbos, ...) without changing the PEPs.
+> - **Store Authorization Gateway**: Apache APISIX acts as the Policy Enforcement Point (PEP), using the [apisix-authzen](https://github.com/twogenidentity/apisix-authzen) plugin. 
+> - **Store API**: An Express middleware also acts as a PEP. It sends an AuthZEN evaluation request to the PDP using a single fetch call and fails closed if the PDP returns an error.
+> - **OpenFGA** Acts as the Policy Decision Point (PDP), exposing an experimental AuthZEN-compatible evaluation endpoint.
 
 > [!TIP]
 > ### New: extending fine-grained authorization to AI agents
